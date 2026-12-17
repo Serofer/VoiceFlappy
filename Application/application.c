@@ -28,7 +28,7 @@
 
 #define STACK_SIZE 512      // in words (= 2 KB)
 #define AUDIO_BUF_LEN 1024  // int32 samples; each half = 512 samples (~13 ms at 39 kHz)
-#define RMS_FULL_SCALE 20000
+#define RMS_FULL_SCALE 640000
 
 // ---- Audio task ----
 TaskHandle_t audio_task = 0;

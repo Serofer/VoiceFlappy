@@ -61,7 +61,6 @@ extern void xPortSysTickHandler(void);
 
 /* External variables --------------------------------------------------------*/
 extern DMA_HandleTypeDef hdma_dfsdm1_flt0;
-extern DFSDM_Filter_HandleTypeDef hdfsdm1_filter0;
 extern I2C_HandleTypeDef hi2c1;
 extern UART_HandleTypeDef huart2;
 extern TIM_HandleTypeDef htim6;
@@ -269,20 +268,6 @@ void TIM6_DAC_IRQHandler(void)
   /* USER CODE BEGIN TIM6_DAC_IRQn 1 */
 
   /* USER CODE END TIM6_DAC_IRQn 1 */
-}
-
-/**
-  * @brief This function handles DFSDM1 filter0 global interrupt.
-  */
-void DFSDM1_FLT0_IRQHandler(void)
-{
-  /* USER CODE BEGIN DFSDM1_FLT0_IRQn 0 */
-
-  /* USER CODE END DFSDM1_FLT0_IRQn 0 */
-  HAL_DFSDM_IRQHandler(&hdfsdm1_filter0);
-  /* USER CODE BEGIN DFSDM1_FLT0_IRQn 1 */
-
-  /* USER CODE END DFSDM1_FLT0_IRQn 1 */
 }
 
 /* USER CODE BEGIN 1 */
