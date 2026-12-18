@@ -67,7 +67,8 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Application/application.c
 
     #Drivers:
-    Application/ssd1309.c
+    Application/ssd1309_driver.c
+    Application/dsp.c
 
     # Add user sources here
 )

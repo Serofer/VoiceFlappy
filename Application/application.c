@@ -11,6 +11,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <inttypes.h>
 
 #include "main.h"
 
@@ -21,14 +22,38 @@
 #include "stm32l4xx_hal_def.h"
 #include "stm32l4xx_hal_uart.h"
 #include "task.h"
-
-#include "ssd1309.h"
+/*
+#include "arm_math.h"
+#include "kiss_fftr.h"
+*/
+#include "ssd1309_driver.h"
+#include "dsp.h"
 
 // ==== Static Variables =======================================================
 
 #define STACK_SIZE 512      // in words (= 2 KB)
 #define AUDIO_BUF_LEN 1024  // int32 samples; each half = 512 samples (~13 ms at 39 kHz)
 #define RMS_FULL_SCALE 640000
+
+#define INPUT_SIZE 2048
+
+
+// Definitions for the "Sprites"
+#define BIRD_X   16
+#define BIRD_W   16
+#define BIRD_H   16
+#define PIPE_W   10
+#define GAP_H    24
+
+// Audio values
+#define RMS_MIN  5000     // Tune from your UART rms= idle noise
+#define RMS_MAX  150000   // Tune from your UART rms= speaking volume
+
+// Bird Bitmap 16x16 pixels
+static const uint8_t bird_bmp[] = {
+  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07, 0xc0, 0x18, 0x20, 0x30, 0x30, 0x60, 0x90, 
+	0xcc, 0x1c, 0x90, 0x12, 0xde, 0x3c, 0x40, 0xe0, 0x3f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+};
 
 // ---- Audio task ----
 TaskHandle_t audio_task = 0;
@@ -54,15 +79,8 @@ SemaphoreHandle_t mutex_uart = 0;
 
 extern DFSDM_Filter_HandleTypeDef hdfsdm1_filter0;
 
-// ---- Audio data ----
-typedef struct {
-  int32_t rms;
-  int32_t peak;
-} audio_level_t;
-
-static int32_t audio_buf[AUDIO_BUF_LEN];    // DMA fills this (circular)
-static volatile uint8_t ready_half = 0;     // 0 = first half ready, 1 = second half
-static audio_level_t g_level = {0};         // shared between audio and print task
+static int32_t audio_buf[AUDIO_BUF_LEN];    // DMA fills this
+static audio_level_t g_level = {0};         // shared between audio and print/disp tasks
 
 StaticSemaphore_t audio_sem_buffer = {0};
 SemaphoreHandle_t audio_sem = 0;            // ISR -> audio task: "a half buffer is full"
@@ -131,7 +149,7 @@ void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart) {
     portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
   }
 }
-
+/*
 // DMA has filled the FIRST half of audio_buf.
 void HAL_DFSDM_FilterRegConvHalfCpltCallback(DFSDM_Filter_HandleTypeDef *hdfsdm_filter) {
   UNUSED(hdfsdm_filter);
@@ -140,41 +158,15 @@ void HAL_DFSDM_FilterRegConvHalfCpltCallback(DFSDM_Filter_HandleTypeDef *hdfsdm_
   xSemaphoreGiveFromISR(audio_sem, &woken);
   portYIELD_FROM_ISR(woken);
 }
-
-// DMA has filled the SECOND half of audio_buf.
+*/
+// DMA has filled audio_buf.
 void HAL_DFSDM_FilterRegConvCpltCallback(DFSDM_Filter_HandleTypeDef *hdfsdm_filter) {
   UNUSED(hdfsdm_filter);
   BaseType_t woken = pdFALSE;
-  ready_half = 1;
   xSemaphoreGiveFromISR(audio_sem, &woken);
   portYIELD_FROM_ISR(woken);
 }
 
-// ==== Audio processing =======================================================
-
-// DFSDM data register: result in bits 31:8, channel number in bits 7:0 -> shift by 8.
-static void process_block(const int32_t *blk, uint32_t n) {
-  // Remove DC offset (mean):
-  int64_t sum = 0;
-  for (uint32_t i = 0; i < n; i++) sum += (blk[i] >> 8);
-  int32_t mean = (int32_t)(sum / (int32_t)n);
-
-  // RMS and peak of the AC part:
-  float acc = 0.0f;
-  int32_t peak = 0;
-  for (uint32_t i = 0; i < n; i++) {
-    int32_t x = (blk[i] >> 8) - mean;
-    acc += (float)x * (float)x;
-    int32_t ax = (x < 0) ? -x : x;
-    if (ax > peak) peak = ax;
-  }
-
-  if (xSemaphoreTake(level_mutex, portMAX_DELAY) == pdTRUE) {
-    g_level.rms = (int32_t)sqrtf(acc / (float)n);
-    g_level.peak = peak;
-    xSemaphoreGive(level_mutex);
-  }
-}
 
 // ==== Audio task =============================================================
 
@@ -184,17 +176,27 @@ void audio_task_entry(void *args) {
   // Inform tonbandgeraet that the RTOS has started running:
   tband_freertos_scheduler_started();
 
-  // Start DFSDM: continuous conversion, DMA writes into audio_buf (circular).
-  if (HAL_DFSDM_FilterRegularStart_DMA(&hdfsdm1_filter0, audio_buf, AUDIO_BUF_LEN) != HAL_OK) {
-    Error_Handler();
-  }
+ 
 
   while (1) {
-    // Sleep until the ISR says a half buffer is ready:
+     // Acquire microphone data
+    if (HAL_DFSDM_FilterRegularStart_DMA(&hdfsdm1_filter0, audio_buf, AUDIO_BUF_LEN) != HAL_OK) {
+      Error_Handler();
+    }
+    // Sleep until the ISR says the buffer is ready:
     if (xSemaphoreTake(audio_sem, portMAX_DELAY) != pdTRUE) continue;
 
-    const int32_t *blk = (ready_half == 0) ? &audio_buf[0] : &audio_buf[AUDIO_BUF_LEN / 2];
-    process_block(blk, AUDIO_BUF_LEN / 2);
+    if (HAL_DFSDM_FilterRegularStop_DMA(&hdfsdm1_filter0) != HAL_OK) {
+      Error_Handler();
+    }
+
+    audio_level_t lvl = {0};
+    dsp_compute_level(audio_buf, AUDIO_BUF_LEN, &lvl);
+
+    if (xSemaphoreTake(level_mutex, portMAX_DELAY) == pdTRUE) {
+      g_level = lvl;
+      xSemaphoreGive(level_mutex);
+    }
   }
 }
 
@@ -219,23 +221,51 @@ void print_task_entry(void *args) {
 
 static void disp_task_entry(void *args) {
   UNUSED(args);
-  if (ssd1309_init() != 0) {
+  // Check that communication with display works
+  if (ssd1309_check_communication() != SSD1309_OK) {
+    rtos_logf("display not found on I2C\r\n", portMAX_DELAY);
+    vTaskDelete(0);
+  }
+  //Initialize the display
+  if (ssd1309_init() != SSD1309_OK) {
     rtos_logf("display init failed\r\n", portMAX_DELAY);
     vTaskDelete(0);
   }
+/*
+  // Turn entire display ON (command 0xA5, ignores GDDRAM):
+  if (ssd1309_all_on(1) != SSD1309_OK) {
+    rtos_logf("display all_on failed\r\n", portMAX_DELAY);
+  }
+  vTaskDelay(pdMS_TO_TICKS(2000));
+  ssd1309_clear();
+  if (ssd1309_update() != SSD1309_OK) {
+    rtos_logf("display clear failed\r\n", portMAX_DELAY);
+  }*/
+  
+  int pipe_x = 90;
+  int gap_y = 20;
+  float smooth = 0.0f;
+
   while (1) {
+    // Read the volume value from microphone
     int32_t rms = 0;
     if (xSemaphoreTake(level_mutex, portMAX_DELAY) == pdTRUE) {
       rms = g_level.rms;
       xSemaphoreGive(level_mutex);
     }
-    int w = (int)((int64_t)rms * SSD1309_W / RMS_FULL_SCALE);
-    if (w > SSD1309_W) w = SSD1309_W;
+
+    float norm = (float)(rms - RMS_MIN) / (float)(RMS_MAX - RMS_MIN);
+    if (norm < 0.0f) norm = 0.0f;
+    if (norm > 1.0f) norm = 1.0f;
+    smooth = 0.7f * smooth + 0.3f * norm;
+    int bird_y = (int)((1.0f - smooth) * (SSD1309_HEIGHT - BIRD_H));
 
     ssd1309_clear();
-    ssd1309_rect(0, 24, w, 16, 1);
+    ssd1309_draw_rect(pipe_x, 0, PIPE_W, gap_y, 1);
+    ssd1309_draw_rect(pipe_x, gap_y + GAP_H, PIPE_W, SSD1309_HEIGHT - (gap_y + GAP_H), 1);
+    ssd1309_draw_bitmap(BIRD_X, bird_y, BIRD_W, BIRD_H, bird_bmp);
     ssd1309_update();
-    vTaskDelay(pdMS_TO_TICKS(50));
+    vTaskDelay(pdMS_TO_TICKS(33));
   }
 }
 
