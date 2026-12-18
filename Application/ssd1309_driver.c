@@ -103,9 +103,6 @@ void ssd1309_draw_bitmap(int x, int y, int w, int h, const uint8_t *bmp) {
 }
 
 
-
-
-
 /**
  * @brief Initialize and turn on the SSD1309 display.
  *
@@ -124,6 +121,8 @@ SSD1309_Status ssd1309_init() {
   SSD1309_CMD_OFF,                 // Display OFF during setup
   SSD1309_CMD_RAM,                // Output is via RAM
   SSD1309_CMD_NORMAL,                           // Normal display
+  0xA1,
+  0xC8,                         // Remap Segment for correct orientation
   SSD1309_CMD_MEM_MODE, 0x00,// 0x20, 0x00: Horizontal addressing mode
   SSD1309_CMD_ON                  // 0xAF: Display ON
 };

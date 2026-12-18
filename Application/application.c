@@ -32,7 +32,7 @@
 // ==== Static Variables =======================================================
 
 #define STACK_SIZE 512      // in words (= 2 KB)
-#define AUDIO_BUF_LEN 1024  // int32 samples; each half = 512 samples (~13 ms at 39 kHz)
+#define AUDIO_BUF_LEN 2048 
 #define RMS_FULL_SCALE 640000
 
 #define INPUT_SIZE 2048
@@ -45,9 +45,16 @@
 #define PIPE_W   10
 #define GAP_H    24
 
+#define HIT_MARGIN 2
+
+// Control mode: 0 = voice volume (RMS), 1 = voice pitch (FFT frequency)
+#define USE_PITCH_CONTROL 1
+
 // Audio values
 #define RMS_MIN  5000     // Tune from your UART rms= idle noise
 #define RMS_MAX  150000   // Tune from your UART rms= speaking volume
+#define F_MIN    120      // Lowest calibrated voice frequency [Hz]
+#define F_MAX    500      // Highest calibrated voice frequency [Hz]
 
 // Bird Bitmap 16x16 pixels
 static const uint8_t bird_bmp[] = {
@@ -168,6 +175,12 @@ void HAL_DFSDM_FilterRegConvCpltCallback(DFSDM_Filter_HandleTypeDef *hdfsdm_filt
 }
 
 
+// ==== FreeRTOS Idle Hook (Sleep Mode) ========================================
+
+void vApplicationIdleHook(void) {
+  __WFI(); // CPU sleeps whenever all tasks are blocked on DMA or vTaskDelay
+}
+
 // ==== Audio task =============================================================
 
 void audio_task_entry(void *args) {
@@ -176,10 +189,15 @@ void audio_task_entry(void *args) {
   // Inform tonbandgeraet that the RTOS has started running:
   tband_freertos_scheduler_started();
 
- 
+  dsp_init();
+
+  // Enable DWT cycle counter for algorithm profiling (from Lab 11)
+  CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+  DWT->CYCCNT = 0;
+  DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
 
   while (1) {
-     // Acquire microphone data
+    // Acquire microphone data
     if (HAL_DFSDM_FilterRegularStart_DMA(&hdfsdm1_filter0, audio_buf, AUDIO_BUF_LEN) != HAL_OK) {
       Error_Handler();
     }
@@ -191,7 +209,16 @@ void audio_task_entry(void *args) {
     }
 
     audio_level_t lvl = {0};
+
+    // Algorithm 1 (Simple): RMS
+    uint32_t t0 = DWT->CYCCNT;
     dsp_compute_level(audio_buf, AUDIO_BUF_LEN, &lvl);
+    lvl.cycles_rms = DWT->CYCCNT - t0;
+
+    // Algorithm 2 (Complex): FFT dominant frequency
+    uint32_t t1 = DWT->CYCCNT;
+    lvl.freq_hz = dsp_compute_freq(audio_buf, AUDIO_BUF_LEN);
+    lvl.cycles_fft = DWT->CYCCNT - t1;
 
     if (xSemaphoreTake(level_mutex, portMAX_DELAY) == pdTRUE) {
       g_level = lvl;
@@ -212,7 +239,9 @@ void print_task_entry(void *args) {
       xSemaphoreGive(level_mutex);
     }
 
-    rtos_logf("rms=%ld peak=%ld\r\n", portMAX_DELAY, (long)l.rms, (long)l.peak);
+    rtos_logf("rms=%ld freq=%ldHz cyc_rms=%lu cyc_fft=%lu\r\n", portMAX_DELAY,
+              (long)l.rms, (long)l.freq_hz,
+              (unsigned long)l.cycles_rms, (unsigned long)l.cycles_fft);
     vTaskDelay(pdMS_TO_TICKS(200));
   }
 }
@@ -246,24 +275,74 @@ static void disp_task_entry(void *args) {
   int gap_y = 20;
   float smooth = 0.0f;
 
+  int score = 0;
+  uint8_t pipe_scored  = 0;
+
   while (1) {
-    // Read the volume value from microphone
+    // Read the volume and frequency values from microphone
     int32_t rms = 0;
+    int32_t freq = 0;
     if (xSemaphoreTake(level_mutex, portMAX_DELAY) == pdTRUE) {
       rms = g_level.rms;
+      freq = g_level.freq_hz;
       xSemaphoreGive(level_mutex);
     }
 
+#if USE_PITCH_CONTROL
+    float norm = 0.0f;
+    if (rms > RMS_MIN) {
+      norm = (float)(freq - F_MIN) / (float)(F_MAX - F_MIN);
+    }
+#else
+    (void)freq;
     float norm = (float)(rms - RMS_MIN) / (float)(RMS_MAX - RMS_MIN);
+#endif
     if (norm < 0.0f) norm = 0.0f;
     if (norm > 1.0f) norm = 1.0f;
     smooth = 0.7f * smooth + 0.3f * norm;
     int bird_y = (int)((1.0f - smooth) * (SSD1309_HEIGHT - BIRD_H));
 
+    // Move pipe
+    pipe_x -= 2;
+    if (pipe_x + PIPE_W < 0) {
+      pipe_x = SSD1309_WIDTH;
+      gap_y = 8 + (xTaskGetTickCount() % (SSD1309_HEIGHT - GAP_H - 16));
+      pipe_scored = 0;
+    }
+
+    if (!pipe_scored && (pipe_x + PIPE_W) < BIRD_X) {
+      score++;
+      pipe_scored = 1;
+      rtos_logf("Score: %d\r\n", portMAX_DELAY, score);
+    }
+
+    // Collision
+    bool x_overlap = (BIRD_X + BIRD_W - HIT_MARGIN > pipe_x) &&
+                 (BIRD_X + HIT_MARGIN < pipe_x + PIPE_W);
+    bool y_hit     = (bird_y + HIT_MARGIN < gap_y) ||
+                 (bird_y + BIRD_H - HIT_MARGIN > gap_y + GAP_H);
+
+    if (x_overlap && y_hit) {
+      // For now (before adding the Dead Screen): flash LED + reset game
+      rtos_logf("GAME OVER! Final score: %d\r\n", portMAX_DELAY, score);
+      HAL_GPIO_WritePin(LED1_GPIO_Port, LED1_Pin, GPIO_PIN_SET);
+      vTaskDelay(pdMS_TO_TICKS(1000));
+      HAL_GPIO_WritePin(LED1_GPIO_Port, LED1_Pin, GPIO_PIN_RESET);
+      pipe_x = SSD1309_WIDTH;
+      score = 0;
+      pipe_scored = 0;
+}
+
+    // Set display
     ssd1309_clear();
     ssd1309_draw_rect(pipe_x, 0, PIPE_W, gap_y, 1);
     ssd1309_draw_rect(pipe_x, gap_y + GAP_H, PIPE_W, SSD1309_HEIGHT - (gap_y + GAP_H), 1);
     ssd1309_draw_bitmap(BIRD_X, bird_y, BIRD_W, BIRD_H, bird_bmp);
+
+    for (int i = 0; i < score && i < 20; i++) {
+  ssd1309_draw_rect(SSD1309_WIDTH - 4 - i * 5, 2, 3, 5, 1);
+}
+
     ssd1309_update();
     vTaskDelay(pdMS_TO_TICKS(33));
   }
