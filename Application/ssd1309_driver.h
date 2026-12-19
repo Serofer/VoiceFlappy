@@ -119,7 +119,7 @@ void ssd1309_draw_rect(int x, int y, int w, int h, uint8_t on);
 /**
  * @brief Draw a 1-bit horizontal-packed bitmap into the local framebuffer.
  */
-void ssd1309_draw_bitmap(int x, int y, int w, int h, const uint8_t *bmp);
+void ssd1309_draw_bitmap(int x, int y, int w, int h, const uint8_t *bitmap);
 
 
 

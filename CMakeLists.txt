@@ -89,6 +89,7 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     Application/
 
     # Add user defined include paths
+    Libs/CMSIS_DSP
 )
 
 # Add project symbols (macros)
@@ -99,6 +100,9 @@ target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
 # Add linked libraries
 target_link_libraries(${CMAKE_PROJECT_NAME}
     stm32cubemx
+
+    ${CMAKE_CURRENT_LIST_DIR}/Libs/CMSIS_DSP/libarm_cortexM4lf_math.a
+
 
     # Add user defined libraries
 )

@@ -9,7 +9,7 @@
 #include <stdint.h>
 
 #define INPUT_SIZE 2048
-#define FS         16447.0f // 80 MHz / 32 / (38 * 4)
+#define FS         16300
 
 typedef struct {
   int32_t  rms;
@@ -20,8 +20,8 @@ typedef struct {
   uint32_t cycles_fft;
 } audio_level_t;
 
-void    dsp_init(void);
-void    dsp_compute_level(const int32_t *blk, uint32_t n, audio_level_t *out);
+void dsp_init(void);
+void dsp_compute_level(const int32_t *blk, uint32_t n, audio_level_t *out);
 int32_t dsp_compute_freq(const int32_t *blk, uint32_t n);
 
 #endif /* DSP_H_ */

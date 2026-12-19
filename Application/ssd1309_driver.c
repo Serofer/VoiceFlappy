@@ -48,7 +48,7 @@ SSD1309_Status ssd1309_all_on(uint8_t on) {
   uint8_t cmd = on ? SSD1309_CMD_ALL_ON : SSD1309_CMD_RAM;
   return ssd1309_write(SSD1309_BYTE_CMD, &cmd, 1);
 }
-// Updates the GDDRAM (not neccessarily the pixels)
+// Updates the GDDRAM 
 SSD1309_Status ssd1309_update() {
   uint8_t window_cmd[] = {
     SSD1309_CMD_COL_ADDR, 0x00, (uint8_t)(SSD1309_WIDTH- 1), // x direction
@@ -71,8 +71,8 @@ void ssd1309_set_pixel(int x, int y, uint8_t on) {
   if (x < 0 || x >= SSD1309_WIDTH || y < 0 || y >= SSD1309_HEIGHT) {
     return;
   }
-  uint16_t index = (y/8) * SSD1309_WIDTH + x;
-  uint8_t bit = 1 << (y%8);
+  uint16_t index = (y / 8) * SSD1309_WIDTH + x;
+  uint8_t bit = 1 << (y % 8);
   if (on) {
     frame_buffer[index] |= bit; // Set to 1
   }
@@ -90,11 +90,12 @@ void ssd1309_draw_rect(int x, int y, int w, int h, uint8_t on) {
   }
 }
 
-void ssd1309_draw_bitmap(int x, int y, int w, int h, const uint8_t *bmp) {
+// Draw a Bitmap
+void ssd1309_draw_bitmap(int x, int y, int w, int h, const uint8_t *bitmap) {
   int bytes_per_row = (w + 7) / 8;
   for (int dy = 0; dy < h; dy++) {
     for (int dx = 0; dx < w; dx++) {
-      uint8_t byte = bmp[dy * bytes_per_row + (dx / 8)];
+      uint8_t byte = bitmap[dy * bytes_per_row + (dx / 8)];
       if (byte & (0x80 >> (dx % 8))) {
         ssd1309_set_pixel(x + dx, y + dy, 1);
       }
@@ -121,10 +122,9 @@ SSD1309_Status ssd1309_init() {
   SSD1309_CMD_OFF,                 // Display OFF during setup
   SSD1309_CMD_RAM,                // Output is via RAM
   SSD1309_CMD_NORMAL,                           // Normal display
-  0xA1,
-  0xC8,                         // Remap Segment for correct orientation
+  0xA1,0xC8,                         // Remap Segment for correct orientation
   SSD1309_CMD_MEM_MODE, 0x00,// 0x20, 0x00: Horizontal addressing mode
-  SSD1309_CMD_ON                  // 0xAF: Display ON
+  SSD1309_CMD_ON                  //  Display ON
 };
 HAL_Delay(100);
 
