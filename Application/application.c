@@ -46,13 +46,13 @@
 #define HIT_MARGIN 2
 
 // Control mode: 0 = voice volume (RMS), 1 = voice pitch (FFT frequency)
-#define USE_PITCH_CONTROL 0
+#define USE_PITCH_CONTROL 1
 
 // Audio values
 #define RMS_MIN  5000     // Tune from your UART not used because we check on the go
-#define RMS_MAX  68496192   // Tune from your UART not used because we check on the go
+#define RMS_MAX  6849612   // Tune from your UART not used because we check on the go
 #define F_MIN    120      // Lowest calibrated voice frequency [Hz]
-#define F_MAX    600      // Highest calibrated voice frequency [Hz]
+#define F_MAX    400      // Highest calibrated voice frequency [Hz]
 
 // Bird Bitmap 16x16 pixels (acquired by designing a bird in Piskel and then converting png2cpp)
 static const uint8_t bird_bitmap[] = {
