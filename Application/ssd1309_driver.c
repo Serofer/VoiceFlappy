@@ -92,12 +92,12 @@ void ssd1309_draw_rect(int x, int y, int w, int h, uint8_t on) {
 
 // Draw a Bitmap
 void ssd1309_draw_bitmap(int x, int y, int w, int h, const uint8_t *bitmap) {
-  int bytes_per_row = (w + 7) / 8;
+  int bytes_per_row = (w + 7) / 8; // Get how many bytes are needed for each row of the bitmap
   for (int dy = 0; dy < h; dy++) {
     for (int dx = 0; dx < w; dx++) {
-      uint8_t byte = bitmap[dy * bytes_per_row + (dx / 8)];
-      if (byte & (0x80 >> (dx % 8))) {
-        ssd1309_set_pixel(x + dx, y + dy, 1);
+      uint8_t byte = bitmap[dy * bytes_per_row + (dx / 8)]; // Get the byte with the pixel
+      if (byte & (0x80 >> (dx % 8))) { // Check if the pixel is set
+        ssd1309_set_pixel(x + dx, y + dy, 1); 
       }
     }
   }
@@ -106,13 +106,6 @@ void ssd1309_draw_bitmap(int x, int y, int w, int h, const uint8_t *bitmap) {
 
 /**
  * @brief Initialize and turn on the SSD1309 display.
- *
- * Sends the startup command sequence using the command control byte (0x00):
- * unlock commands, display off, clock divide/oscillator, multiplex ratio (64 rows),
- * display offset, start line, segment remap / COM scan direction, COM pins config,
- * contrast, pre-charge, VCOMH level, normal display, horizontal addressing mode,
- * and display on. Clears the framebuffer and performs an initial update.
- *
  * @return SSD1309_OK if initialization succeeded, SSD1309_ERROR otherwise.
  */
 

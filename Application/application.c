@@ -1,6 +1,6 @@
 /**
  * @file application.c
- * @brief Voice amplitude measurement: DFSDM (PDM mic) -> DMA -> RTOS tasks -> printf.
+ * @brief Voice Flappy Game Application (RTOS)
  *        Based on the LAB08 BasicLogging project.
  */
 
@@ -33,7 +33,6 @@
 
 #define STACK_SIZE 512
 #define INPUT_SIZE 2048 
-#define RMS_FULL_SCALE 640000
 
 
 // Definitions for the "Sprites"
@@ -49,8 +48,8 @@
 #define USE_PITCH_CONTROL 1
 
 // Audio values
-#define RMS_MIN  5000     // Tune from your UART not used because we check on the go
-#define RMS_MAX  6849612   // Tune from your UART not used because we check on the go
+#define RMS_MIN  200000   // Tune from your UART not used because we check on the go
+#define RMS_MAX  50000000  // Tune from your UART not used because we check on the go
 #define F_MIN    120      // Lowest calibrated voice frequency [Hz]
 #define F_MAX    400      // Highest calibrated voice frequency [Hz]
 
@@ -224,7 +223,7 @@ void audio_task_entry(void *args) {
 
     // Algorithm 1 (Simple): RMS
     uint32_t t0 = DWT->CYCCNT;
-    dsp_compute_level(mic_buffer, INPUT_SIZE, &lvl);
+    lvl.rms = dsp_compute_level(mic_buffer, INPUT_SIZE);
     lvl.cycles_rms = DWT->CYCCNT - t0;
 
     // Algorithm 2 (Complex): FFT dominant frequency
@@ -279,18 +278,20 @@ static void draw_digit(int x, int y, int digit, int scale, uint8_t on) {
 
 // Draw scorebox on top right
 static void draw_score_box(int score) {
-  if (score < 0) score = 0;
   if (score > 999) score = 999;
 
   int digits[3];
   int num_digits = 0;
+
   if (score == 0) {
-    digits[num_digits++] = 0;
-  } else {
-    int tmp = score;
-    while (tmp > 0 && num_digits < 3) {
-      digits[num_digits++] = tmp % 10;
-      tmp /= 10;
+    digits[0] = 0;
+    num_digits = 1;
+  } 
+  else {
+    while (score > 0) {
+      digits[num_digits] = score % 10;
+      score /= 10;
+      num_digits++;
     }
   }
 
@@ -305,27 +306,29 @@ static void draw_score_box(int score) {
   ssd1309_draw_rect(box_x, 0, box_w, box_h, 1);
 
   // Black digits inside the white box (most significant digit first)
-  int cx = box_x + 2;
+  int current_x = box_x + 2;
   for (int i = num_digits - 1; i >= 0; i--) {
-    draw_digit(cx, 2, digits[i], 1, 0);
-    cx += 6;
+    draw_digit(current_x, 2, digits[i], 1, 0);
+    current_x += 6;
   }
 }
 
 // Draw Final Score (Maximum of 999)
 static void draw_dead_screen(int score) {
-  if (score < 0) score = 0;
   if (score > 999) score = 999;
 
   int digits[3];
   int num_digits = 0;
+
   if (score == 0) {
-    digits[num_digits++] = 0;
-  } else {
-    int tmp = score;
-    while (tmp > 0 && num_digits < 3) {
-      digits[num_digits++] = tmp % 10;
-      tmp /= 10;
+    digits[0] = 0;
+    num_digits = 1;
+  } 
+  else {
+    while (score > 0) {
+      digits[num_digits] = score % 10;
+      score /= 10;
+      num_digits++;
     }
   }
 
@@ -334,10 +337,10 @@ static void draw_dead_screen(int score) {
   ssd1309_draw_rect(24, 46, 80, 2, 1);
 
   int total_w = num_digits * 10 + (num_digits - 1) * 2;
-  int cx = (SSD1309_WIDTH - total_w) / 2;
+  int current_x = (SSD1309_WIDTH - total_w) / 2;
   for (int i = num_digits - 1; i >= 0; i--) {
-    draw_digit(cx, 25, digits[i], 2, 1);
-    cx += 12;
+    draw_digit(current_x, 25, digits[i], 2, 1);
+    current_x += 12;
   }
   ssd1309_update();
 }
@@ -409,22 +412,20 @@ static void disp_task_entry(void *args) {
     }
 
     // Collision
-    bool x_overlap = (BIRD_X + BIRD_W - HIT_MARGIN > pipe_x) &&
-                 (BIRD_X + HIT_MARGIN < pipe_x + PIPE_W);
-    bool y_hit     = (bird_y + HIT_MARGIN < gap_y) ||
-                 (bird_y + BIRD_H - HIT_MARGIN > gap_y + GAP_H);
+    bool x_overlap = (BIRD_X + BIRD_W - HIT_MARGIN > pipe_x) && (BIRD_X + HIT_MARGIN < pipe_x + PIPE_W);
+    bool y_hit     = (bird_y + HIT_MARGIN < gap_y) || (bird_y + BIRD_H - HIT_MARGIN > gap_y + GAP_H);
 
     if (x_overlap && y_hit) {
       rtos_logf("GAME OVER! Final score: %d — sleeping until button press\r\n", portMAX_DELAY, score);
       sleep_mode = 1;
 
-      // Dead screen: light LED1 + show big centered final score for 2 seconds
+      // Dead screen
       HAL_GPIO_WritePin(LED1_GPIO_Port, LED1_Pin, GPIO_PIN_SET);
       draw_dead_screen(score);
       vTaskDelay(pdMS_TO_TICKS(2000)); // Wait 2 seconds before entering sleep mode
       HAL_GPIO_WritePin(LED1_GPIO_Port, LED1_Pin, GPIO_PIN_RESET);
 
-      // Enter display + CPU sleep mode until UP is pressed
+      // Enter display and CPU sleep mode until UP is pressed
       ssd1309_set_display(0);
       button_pressed_flag = 0;
 

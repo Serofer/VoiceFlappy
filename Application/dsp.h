@@ -13,15 +13,13 @@
 
 typedef struct {
   int32_t  rms;
-  int32_t  peak;
-  int32_t  minimum;
   int32_t  freq_hz;
   uint32_t cycles_rms;
   uint32_t cycles_fft;
 } audio_level_t;
 
 void dsp_init(void);
-void dsp_compute_level(const int32_t *blk, uint32_t n, audio_level_t *out);
+int32_t dsp_compute_level(const int32_t *blk, uint32_t n);
 int32_t dsp_compute_freq(const int32_t *blk, uint32_t n);
 
 #endif /* DSP_H_ */

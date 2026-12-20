@@ -22,15 +22,15 @@ static float IN_Buffer[INPUT_SIZE] = {0};
 static float FFT_Buffer[INPUT_SIZE] = {0};
 
 
-
+// Initialize the DSP module (RFFT)
 void dsp_init(void) {
   arm_rfft_fast_init_f32(&S, INPUT_SIZE);
 }
 
 
 
-// Algorithm 1 (Simple): Time-domain RMS and peak 
-void dsp_compute_level(const int32_t *samples, uint32_t n, audio_level_t *out) {
+// Algorithm 1 (Simple): RMS for volume
+int32_t dsp_compute_level(const int32_t *samples, uint32_t n) {
   // Compute mean to remove DC offset 
   int64_t sum = 0;
   for (uint32_t i = 0; i < n; i++) { 
@@ -40,19 +40,14 @@ void dsp_compute_level(const int32_t *samples, uint32_t n, audio_level_t *out) {
   int32_t mean = (int32_t)(sum / (int32_t)n);
 
   float acc = 0.0f;
-  int32_t peak = 0;
-  int32_t minimum = 100000000; // Really large number for initialization
+  
   for (uint32_t i = 0; i < n; i++) {
     int32_t centered = samples[i] - mean;
     acc += (float)centered * (float)centered;
-    centered = (centered < 0) ? -centered : centered;
-    if (centered > peak) peak = centered;
-    if (centered < minimum) minimum = centered;
   }
 
-  out->rms = (int32_t)sqrtf(acc / (float)n);
-  out->peak = peak;
-  out->minimum = minimum;
+ int32_t rms = (int32_t)sqrtf(acc / (float)n);
+  return rms;
 }
 
 // Algorithm 2 (Complex): FFT dominant frequency (adapted from Lab 11 dsp.c)
