@@ -10,11 +10,9 @@
 
 #include "arm_math.h"
 
-#define INPUT_SIZE 2048
 #define FS         16300
+#define INPUT_SIZE 2048
 
-#define F_MIN    120      // Lowest calibrated voice frequency [Hz]
-#define F_MAX    500      // Highest calibrated voice frequency [Hz]
 
 static arm_rfft_fast_instance_f32 S;
 
@@ -46,7 +44,7 @@ int32_t dsp_compute_level(const int32_t *samples, uint32_t n) {
     acc += (float)centered * (float)centered;
   }
 
- int32_t rms = (int32_t)sqrtf(acc / (float)n);
+  int32_t rms = (int32_t)sqrtf(acc / (float)n);
   return rms;
 }
 

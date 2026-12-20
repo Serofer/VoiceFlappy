@@ -32,7 +32,7 @@
 // ==== Static Variables =======================================================
 
 #define STACK_SIZE 512
-#define INPUT_SIZE 2048 
+
 
 
 // Definitions for the "Sprites"
@@ -45,7 +45,7 @@
 #define HIT_MARGIN 2
 
 // Control mode: 0 = voice volume (RMS), 1 = voice pitch (FFT frequency)
-#define USE_PITCH_CONTROL 1
+#define USE_PITCH_CONTROL 0
 
 // Audio values
 #define RMS_MIN  200000   // Tune from your UART not used because we check on the go
@@ -382,9 +382,7 @@ static void disp_task_entry(void *args) {
     // if USE_PITCH_CONTROL is set, then the bird's vertical position is controlled by the frequency of the voice (pitch).
     // Otherwise, the bird's vertical position is controlled by the volume of the voice (RMS).
     if (USE_PITCH_CONTROL) {
-      if (rms > RMS_MIN) {
         norm = (float)(freq - F_MIN) / (float)(F_MAX - F_MIN);
-      }
     }
     else {
       norm = (float)(rms - RMS_MIN) / (float)(RMS_MAX - RMS_MIN);

@@ -5,11 +5,10 @@
  */
 #ifndef DSP_H_
 #define DSP_H_
+#define FS         16300
+#define INPUT_SIZE 2048
 
 #include <stdint.h>
-
-#define INPUT_SIZE 2048
-#define FS         16300
 
 typedef struct {
   int32_t  rms;
